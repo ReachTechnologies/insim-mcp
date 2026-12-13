@@ -1,13 +1,16 @@
-"""MCP server for inSIM API v2 — 45 tools covering contacts, SMS, calls,
+"""MCP server for inSIM API v2 — 46 tools covering contacts, SMS, calls,
 qualifications, account, lists, campaigns, templates, stats, and sending."""
 
 import json
 import os
-from datetime import datetime
 from typing import Any
 
 import httpx
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from insim_mcp import __version__
 
 # ---------------------------------------------------------------------------
 # Server
@@ -21,6 +24,15 @@ mcp = FastMCP(
         "Auth is injected automatically from INSIM_LOGIN + INSIM_ACCESS_KEY env vars."
     ),
 )
+# FastMCP 1.x has no version argument and would announce the SDK version instead.
+mcp._mcp_server.version = __version__
+
+# Tool annotations (hints for clients; the MCP spec defaults destructiveHint to true for non-read-only tools).
+READ_ONLY = ToolAnnotations(readOnlyHint=True)
+CREATE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False)
+ADD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True)
+OVERWRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True)
+SEND = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False)
 
 # ---------------------------------------------------------------------------
 # HTTP helper
@@ -35,30 +47,49 @@ def _get_client() -> httpx.Client:
         _client = httpx.Client(
             base_url=BASE_URL,
             timeout=60.0,
-            verify=False,
             headers={
                 "Content-Type": "application/json",
-                "User-Agent": "mcp-insim/1.0.0",
+                "User-Agent": f"mcp-insim/{__version__}",
             },
         )
     return _client
 
 
-def _api_post(endpoint: str, data: dict[str, Any] | None = None) -> dict:
-    """POST to an inSIM API v2 endpoint with automatic auth + empty-param filtering."""
+def _api_post(endpoint: str, data: dict[str, Any] | None = None, drop_empty: bool = True) -> dict:
+    """POST to an inSIM API v2 endpoint with automatic auth.
+
+    None values are never sent; "" and [] are dropped too unless drop_empty is False.
+    Any failure (missing config, network, non-JSON, API error) raises ToolError,
+    which the SDK returns to the client as a result with isError=true.
+    """
     login = os.environ.get("INSIM_LOGIN", "")
     access_key = os.environ.get("INSIM_ACCESS_KEY", "")
     if not login or not access_key:
-        return {"success": False, "error": "INSIM_LOGIN and INSIM_ACCESS_KEY env vars are required."}
+        raise ToolError("INSIM_LOGIN and INSIM_ACCESS_KEY env vars are required.")
+    if not BASE_URL.startswith("https://"):
+        raise ToolError("INSIM_BASE_URL must start with https:// (credentials travel in the request body).")
 
     payload: dict[str, Any] = {"login": login, "accessKey": access_key}
-    if data:
-        for k, v in data.items():
-            if v is not None and v != "" and v != []:
-                payload[k] = v
+    for k, v in (data or {}).items():
+        if v is None or (drop_empty and (v == "" or v == [])):
+            continue
+        payload[k] = v
 
-    resp = _get_client().post(endpoint, json=payload)
-    body = resp.json()
+    try:
+        resp = _get_client().post(endpoint, json=payload)
+    except httpx.HTTPError as e:
+        raise ToolError(f"Network error calling {endpoint}: {e}") from e
+    try:
+        body = resp.json()
+    except ValueError as e:
+        raise ToolError(f"HTTP {resp.status_code} from {endpoint}: response is not JSON") from e
+
+    if resp.is_error or (isinstance(body, dict) and body.get("success") is False):
+        error = {**body, "http_status": resp.status_code} if isinstance(body, dict) else {
+            "body": body, "http_status": resp.status_code}
+        if "Retry-After" in resp.headers:
+            error["retry_after"] = resp.headers["Retry-After"]
+        raise ToolError(json.dumps(error))
     return body
 
 
@@ -66,13 +97,13 @@ def _api_post(endpoint: str, data: dict[str, Any] | None = None) -> dict:
 # CONTACTS (8 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def find_contact(phone_number: str) -> str:
     """Find contacts by phone number. Accepts international (+33...) or local (06...) format."""
     return json.dumps(_api_post("/api/v2/find_contact", {"phone_number": phone_number}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_contacts(
     search: str = "",
     limit: int = 50,
@@ -94,13 +125,13 @@ def list_contacts(
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def contact_detail(id_contact: str) -> str:
     """Get full details for a single contact by ID."""
     return json.dumps(_api_post("/api/v2/contacts/detail", {"id_contact": id_contact}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def search_contacts(
     name: str,
     mode: str = "smart",
@@ -120,9 +151,9 @@ def search_contacts(
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def switch_contact_pro(id_contact: str, pro: bool) -> str:
-    """Toggle a contact between Pro (shared with team) and Perso (private).
+    """Toggle a contact between Pro (shared with team) and Perso (private). May require a team subscription.
 
     Args:
         id_contact: Contact ID.
@@ -133,13 +164,13 @@ def switch_contact_pro(id_contact: str, pro: bool) -> str:
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def delete_contact(id_contact: str) -> str:
     """Delete a contact by ID (soft delete)."""
     return json.dumps(_api_post("/api/v2/contacts/delete", {"id_contact": id_contact}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def manage_contact_tags(
     id_contact: str,
     add: list[str] | None = None,
@@ -159,7 +190,7 @@ def manage_contact_tags(
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_custom_fields() -> str:
     """List all custom fields defined for contacts in this account."""
     return json.dumps(_api_post("/api/v2/contacts/custom_fields"))
@@ -169,7 +200,7 @@ def list_custom_fields() -> str:
 # SMS (4 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_sms(
     direction: str = "all",
     phone_number: str = "",
@@ -197,41 +228,43 @@ def list_sms(
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def sms_detail(sms_id: str) -> str:
     """Get full details for a specific SMS by ID, including click tracking."""
     return json.dumps(_api_post("/api/v2/sms/detail", {"sms_id": sms_id}))
 
 
-@mcp.tool()
-def sms_conversation(phone_number: str, limit: int = 20) -> str:
+@mcp.tool(annotations=READ_ONLY)
+def sms_conversation(phone_number: str, limit: int = 20, cursor: str = "") -> str:
     """Get the SMS conversation thread with a phone number (chronological order).
 
     Args:
         phone_number: Phone number to get conversation for.
-        limit: Max messages to return (default 20).
+        limit: Max messages to return (1-200, default 20).
+        cursor: Pagination cursor from previous response.
     """
     return json.dumps(_api_post("/api/v2/sms/conversation", {
-        "phone_number": phone_number, "limit": limit,
+        "phone_number": phone_number, "limit": limit, "cursor": cursor,
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def sms_delivery_status(
     sms_id: str = "",
     sms_ids: list[str] | None = None,
 ) -> str:
-    """Check delivery status for one or more SMS.
+    """Check delivery status for one or more SMS. Returns {"success": true, "statuses": [...]}.
 
     Args:
         sms_id: Single SMS ID (for unit check).
-        sms_ids: List of SMS IDs (for batch check, max 100).
+        sms_ids: List of SMS IDs (for batch check, max 100). Wins over sms_id if both are given.
     """
-    data: dict[str, Any] = {}
     if sms_ids:
-        data["sms_ids"] = sms_ids
+        data: dict[str, Any] = {"sms_ids": sms_ids}
     elif sms_id:
-        data["sms_id"] = sms_id
+        data = {"sms_id": sms_id}
+    else:
+        raise ToolError("Provide sms_id or sms_ids.")
     return json.dumps(_api_post("/api/v2/sms/delivery_status", data))
 
 
@@ -239,7 +272,7 @@ def sms_delivery_status(
 # CALLS (2 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_calls(
     call_type: str = "all",
     phone_number: str = "",
@@ -270,7 +303,7 @@ def list_calls(
     return json.dumps(_api_post("/api/v2/calls", data))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def qualify_call(call_id: str, option_id: str, notes: str = "") -> str:
     """Qualify a call with a qualification option and optional notes.
 
@@ -288,13 +321,14 @@ def qualify_call(call_id: str, option_id: str, notes: str = "") -> str:
 # QUALIFICATIONS (6 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_qualifications(
     phone_number: str = "",
     option_id: str = "",
     date_from: str = "",
     date_to: str = "",
     limit: int = 50,
+    cursor: str = "",
 ) -> str:
     """List qualified calls with optional filters.
 
@@ -303,21 +337,22 @@ def list_qualifications(
         option_id: Filter by qualification category.
         date_from: Start date (ISO 8601).
         date_to: End date.
-        limit: Max results.
+        limit: Max results (1-100, default 50).
+        cursor: Pagination cursor from previous response.
     """
     return json.dumps(_api_post("/api/v2/qualifications", {
         "phone_number": phone_number, "option_id": option_id,
-        "date_from": date_from, "date_to": date_to, "limit": limit,
+        "date_from": date_from, "date_to": date_to, "limit": limit, "cursor": cursor,
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_qualification_options() -> str:
     """List all available qualification categories/options."""
     return json.dumps(_api_post("/api/v2/qualifications/options"))
 
 
-@mcp.tool()
+@mcp.tool(annotations=CREATE)
 def create_qualification_option(label: str) -> str:
     """Create a new qualification option/category.
 
@@ -327,7 +362,7 @@ def create_qualification_option(label: str) -> str:
     return json.dumps(_api_post("/api/v2/qualifications/options/create", {"label": label}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def update_qualification_option(option_id: str, label: str) -> str:
     """Update a qualification option label.
 
@@ -340,15 +375,15 @@ def update_qualification_option(option_id: str, label: str) -> str:
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def delete_qualification_option(option_id: str) -> str:
     """Delete a qualification option by ID."""
     return json.dumps(_api_post("/api/v2/qualifications/options/delete", {"option_id": option_id}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def qualification_stats(date_from: str = "", date_to: str = "") -> str:
-    """Get qualification statistics, optionally filtered by date range.
+    """Get qualification statistics, optionally filtered by date range. Premium feature.
 
     Args:
         date_from: Start date (ISO 8601).
@@ -363,25 +398,28 @@ def qualification_stats(date_from: str = "", date_to: str = "") -> str:
 # ACCOUNT (2 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def account_info() -> str:
     """Get account information: login, plan, SMS credits, active options, connected devices."""
     return json.dumps(_api_post("/api/v2/account"))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def manage_webhooks(
     action: str = "get",
-    incoming_sms: str = "",
-    delivery_status: str = "",
-    link_clicks: str = "",
-    call_events: str = "",
-    call_qualifications: str = "",
+    incoming_sms: str | None = None,
+    delivery_status: str | None = None,
+    link_clicks: str | None = None,
+    call_events: str | None = None,
+    call_qualifications: str | None = None,
 ) -> str:
     """Read or configure account webhooks. Premium feature.
 
+    With action="set", only the webhooks you pass are changed; the others are left as they are.
+    Pass an empty string to disable one webhook.
+
     Args:
-        action: "get" to read current webhooks, omit or any other value to set them.
+        action: "get" (default) to read current webhooks, "set" to change them.
         incoming_sms: Webhook URL for incoming SMS.
         delivery_status: Webhook URL for delivery receipts.
         link_clicks: Webhook URL for link click tracking.
@@ -390,28 +428,31 @@ def manage_webhooks(
     """
     if action == "get":
         return json.dumps(_api_post("/api/v2/account/webhooks", {"action": "get"}))
-    return json.dumps(_api_post("/api/v2/account/webhooks", {
-        "webhooks": {
-            "incoming_sms": incoming_sms,
-            "delivery_status": delivery_status,
-            "link_clicks": link_clicks,
-            "call_events": call_events,
-            "call_qualifications": call_qualifications,
-        },
-    }))
+    if action != "set":
+        raise ToolError('action must be "get" or "set".')
+    webhooks = {k: v for k, v in {
+        "incoming_sms": incoming_sms,
+        "delivery_status": delivery_status,
+        "link_clicks": link_clicks,
+        "call_events": call_events,
+        "call_qualifications": call_qualifications,
+    }.items() if v is not None}
+    if not webhooks:
+        raise ToolError('action="set" needs at least one webhook URL (empty string disables it).')
+    return json.dumps(_api_post("/api/v2/account/webhooks", {"webhooks": webhooks}))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 # LISTS (8 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_lists() -> str:
     """List all contact lists in the account."""
     return json.dumps(_api_post("/api/v2/lists"))
 
 
-@mcp.tool()
+@mcp.tool(annotations=CREATE)
 def create_list(name: str, description: str = "") -> str:
     """Create a new contact list.
 
@@ -424,37 +465,41 @@ def create_list(name: str, description: str = "") -> str:
     }))
 
 
-@mcp.tool()
-def list_detail(list_id: str) -> str:
+@mcp.tool(annotations=READ_ONLY)
+def list_detail(list_id: str, limit: int = 50, cursor: str = "") -> str:
     """Get details and members of a contact list.
 
     Args:
         list_id: List ID.
+        limit: Max members per page (1-100, default 50).
+        cursor: Pagination cursor from previous response.
     """
-    return json.dumps(_api_post("/api/v2/lists/detail", {"list_id": list_id}))
+    return json.dumps(_api_post("/api/v2/lists/detail", {
+        "list_id": list_id, "limit": limit, "cursor": cursor,
+    }))
 
 
-@mcp.tool()
-def update_list(list_id: str, name: str = "", description: str = "") -> str:
+@mcp.tool(annotations=OVERWRITE)
+def update_list(list_id: str, name: str = "", description: str | None = None) -> str:
     """Update a contact list name and/or description.
 
     Args:
         list_id: List ID.
         name: New name (leave empty to keep current).
-        description: New description.
+        description: New description (omit to keep current, empty string to clear it).
     """
     return json.dumps(_api_post("/api/v2/lists/update", {
-        "list_id": list_id, "name": name, "description": description,
-    }))
+        "list_id": list_id, "name": name or None, "description": description,
+    }, drop_empty=False))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def delete_list(list_id: str) -> str:
     """Delete a contact list (soft delete)."""
     return json.dumps(_api_post("/api/v2/lists/delete", {"list_id": list_id}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=ADD)
 def add_contacts_to_list(list_id: str, contact_ids: list[str]) -> str:
     """Add contacts to a list by their IDs.
 
@@ -467,7 +512,7 @@ def add_contacts_to_list(list_id: str, contact_ids: list[str]) -> str:
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def remove_contacts_from_list(list_id: str, contact_ids: list[str]) -> str:
     """Remove contacts from a list by their IDs.
 
@@ -480,7 +525,7 @@ def remove_contacts_from_list(list_id: str, contact_ids: list[str]) -> str:
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=ADD)
 def add_all_contacts_to_list(list_id: str) -> str:
     """Add ALL contacts from the account to a list.
 
@@ -494,17 +539,18 @@ def add_all_contacts_to_list(list_id: str) -> str:
 # CAMPAIGNS (5 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
-def list_campaigns(limit: int = 10) -> str:
-    """List SMS campaigns.
+@mcp.tool(annotations=READ_ONLY)
+def list_campaigns(limit: int = 10, cursor: str = "") -> str:
+    """List SMS campaigns, newest first.
 
     Args:
-        limit: Max results (default 10).
+        limit: Max results (1-100, default 10).
+        cursor: Pagination cursor from previous response.
     """
-    return json.dumps(_api_post("/api/v2/campaigns", {"limit": limit}))
+    return json.dumps(_api_post("/api/v2/campaigns", {"limit": limit, "cursor": cursor}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=CREATE)
 def create_campaign(
     name: str,
     message: str,
@@ -514,7 +560,7 @@ def create_campaign(
     priority: int = 1,
     url: str = "",
 ) -> str:
-    """Create a new SMS campaign. Provide list_id, contact_ids, or phone_numbers as recipients.
+    """Create a new SMS campaign. Provide list_id, contact_ids, or phone_numbers as recipients. Premium feature.
 
     Args:
         name: Campaign name.
@@ -537,7 +583,7 @@ def create_campaign(
     return json.dumps(_api_post("/api/v2/campaigns/create", data))
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def campaign_detail(campaign_id: str) -> str:
     """Get details of a campaign including recipient count.
 
@@ -547,7 +593,7 @@ def campaign_detail(campaign_id: str) -> str:
     return json.dumps(_api_post("/api/v2/campaigns/detail", {"campaign_id": campaign_id}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def cancel_campaign(campaign_id: str) -> str:
     """Cancel a campaign (only status 0 or 2 can be cancelled).
 
@@ -557,7 +603,7 @@ def cancel_campaign(campaign_id: str) -> str:
     return json.dumps(_api_post("/api/v2/campaigns/cancel", {"campaign_id": campaign_id}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=SEND)
 def start_campaign(campaign_id: str) -> str:
     """Launch a campaign — this sends SMS to all recipients. Premium feature.
 
@@ -571,13 +617,13 @@ def start_campaign(campaign_id: str) -> str:
 # TEMPLATES (5 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_templates() -> str:
     """List all SMS message templates."""
     return json.dumps(_api_post("/api/v2/templates"))
 
 
-@mcp.tool()
+@mcp.tool(annotations=CREATE)
 def create_template(name: str, message: str) -> str:
     """Create a new message template. Variables: {firstname}, {lastname}, {email}, {phone_number}, {custom.X}.
 
@@ -590,7 +636,7 @@ def create_template(name: str, message: str) -> str:
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def update_template(template_id: str, name: str = "", message: str = "") -> str:
     """Update a message template name and/or body.
 
@@ -607,13 +653,13 @@ def update_template(template_id: str, name: str = "", message: str = "") -> str:
     return json.dumps(_api_post("/api/v2/templates/update", data))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def delete_template(template_id: str) -> str:
     """Delete a message template (soft delete)."""
     return json.dumps(_api_post("/api/v2/templates/delete", {"template_id": template_id}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=SEND)
 def send_template(template_id: str, recipients: list[dict]) -> str:
     """Send a template to one or more recipients with personalized variables. Premium feature.
 
@@ -631,7 +677,7 @@ def send_template(template_id: str, recipients: list[dict]) -> str:
 # STATS (2 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def stats_overview(date_from: str = "", date_to: str = "") -> str:
     """Get account statistics overview: SMS sent/received/delivered, calls, clicks, contacts.
 
@@ -644,26 +690,29 @@ def stats_overview(date_from: str = "", date_to: str = "") -> str:
     }))
 
 
-@mcp.tool()
-def stats_clicks(limit: int = 10) -> str:
-    """Get link click tracking details.
+@mcp.tool(annotations=READ_ONLY)
+def stats_clicks(limit: int = 10, cursor: str = "") -> str:
+    """Get link click tracking details. Premium feature.
 
     Args:
-        limit: Max results (default 10).
+        limit: Max results (1-100, default 10).
+        cursor: Pagination cursor from previous response.
     """
-    return json.dumps(_api_post("/api/v2/stats/clicks", {"limit": limit}))
+    return json.dumps(_api_post("/api/v2/stats/clicks", {"limit": limit, "cursor": cursor}))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# SENDING (3 tools)
+# SENDING & CONTACT IMPORT & CALLING (4 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@mcp.tool(annotations=SEND)
 def send_sms(
     phone_number: str,
     message: str,
     url: str = "",
     priority: int = 1,
+    date_to_send: str = "",
+    id_sms_api: str = "",
 ) -> str:
     """Send an SMS to a single phone number. Premium feature.
 
@@ -672,35 +721,33 @@ def send_sms(
         message: SMS body. Use [link] for tracked URL.
         url: URL to track (used with [link] in message).
         priority: Sending priority (1 = normal).
+        date_to_send: Schedule the send ("YYYY-MM-DD HH:mm:ss"). Omit to send now.
+        id_sms_api: Your correlation id, echoed in delivery_status and link_clicks webhooks.
+            Generated by the API if omitted.
     """
+    msg = {
+        "phone_number": phone_number, "message": message, "url": url, "priority": priority,
+        "date_to_send": date_to_send, "id_sms_api": id_sms_api,
+    }
     return json.dumps(_api_post("/api/v2/sendsms", {
-        "messages": [{
-            "phone_number": phone_number,
-            "message": message,
-            "url": url,
-            "priority": priority,
-            "date_to_send": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        }],
+        "messages": [{k: v for k, v in msg.items() if v != ""}],
     }))
 
 
-@mcp.tool()
+@mcp.tool(annotations=SEND)
 def send_sms_batch(messages: list[dict]) -> str:
     """Send SMS to multiple recipients in a single batch. Premium feature.
 
     Args:
-        messages: List of messages, each with phone_number, message, and optional url/priority.
-            Example: [{"phone_number": "+33612345678", "message": "Hello!", "url": "", "priority": 1}]
+        messages: List of messages, each with phone_number and message, and optional
+            url, priority (default 1), date_to_send ("YYYY-MM-DD HH:mm:ss", omit to send now)
+            and id_sms_api (your correlation id, echoed in webhooks).
+            Example: [{"phone_number": "+33612345678", "message": "Hello!", "id_sms_api": "order-42"}]
     """
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    for m in messages:
-        m.setdefault("priority", 1)
-        m.setdefault("url", "")
-        m.setdefault("date_to_send", now)
     return json.dumps(_api_post("/api/v2/sendsms", {"messages": messages}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def add_contacts(contacts: list[dict]) -> str:
     """Add or update contacts (upsert by phone number). Free feature.
 
@@ -711,7 +758,7 @@ def add_contacts(contacts: list[dict]) -> str:
     return json.dumps(_api_post("/api/v2/addcontacts", {"contacts": contacts}))
 
 
-@mcp.tool()
+@mcp.tool(annotations=SEND)
 def click_to_call(phone_number: str) -> str:
     """Initiate a click-to-call via the connected inSIM device. Premium feature.
 

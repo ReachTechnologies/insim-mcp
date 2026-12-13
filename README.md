@@ -266,6 +266,23 @@ Get your credentials from your [inSIM account](https://www.insim.app) under Sett
 
 > See also: [insim-cli study cases](https://github.com/ReachTechnologies/insim-cli#study-cases) (terminal scripts) and [n8n-nodes-insim study cases](https://github.com/ReachTechnologies/n8n-nodes-insim#study-cases) (no-code workflows).
 
+## Changelog
+
+### 1.1.0
+
+- **New tools (7):** `campaign_stats` (per-recipient delivery, clicks, replies, opt-outs, with filters and
+  pagination) and call campaigns (`list_call_campaigns`, `create_call_campaign`, `call_campaign_detail`,
+  `update_call_campaign`, `delete_call_campaign`, `call_campaign_stats`). 53 tools in total.
+- **Audit fixes:** TLS certificates are verified and `INSIM_BASE_URL` must be https; API, network and non-JSON
+  failures come back as MCP errors (`isError`) with `error_code`, `http_status` and `retry_after`;
+  `manage_webhooks` only changes the URLs you pass; `send_sms` accepts `date_to_send` and `id_sms_api` and no
+  longer forces the host's local time; `cursor` pagination on every paginated tool; `update_list` can clear a
+  description; `add_contacts` reports saved and rejected numbers.
+- **Safety:** every tool carries MCP annotations (read-only, destructive, idempotent hints). Send and call tools
+  say they are irreversible, must be confirmed with the user, and must not be retried blindly after a network
+  error; `manage_webhooks` asks to confirm the URL.
+- The server announces its own version; requires `mcp>=1.7.0,<2`; test suite added (API mocked).
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup and guidelines.

@@ -1,56 +1,72 @@
 # insim-mcp
 
-> **Connect any AI agent to real mobile telephony.**
-> One local MCP server (stdio) for any MCP client.
+> **Mobile telephony run by your AI agent.**
+> Your own Android phone and SIM card become the telephony back end of your AI assistant.
 
+<!-- mcp-name: io.github.ReachTechnologies/insim-mcp -->
+
+[![PyPI](https://img.shields.io/pypi/v/insim-mcp.svg)](https://pypi.org/project/insim-mcp/)
 [![MCP](https://img.shields.io/badge/MCP-compatible-brightgreen.svg)](https://modelcontextprotocol.io)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-## The problem
+`insim-mcp` is the MCP server of [inSIM](https://www.insim.app). Your assistant sends and reads SMS, starts calls
+and runs SMS campaigns from your own mobile, used as the SMS server: no gateway and no new number. Recipients see
+your usual number and can reply or call you back.
 
-AI agents are powerful but phoneless. They can search the web, write code, query databases — but they can't call a real person or text a real phone number.
+It also follows the results (delivery, clicks on tracked links, replies) and manages contacts, lists, templates,
+call qualifications and call campaigns. 53 tools, one local MCP server (stdio) for any MCP client.
 
-VoIP and virtual numbers don't work: customers don't pick up unknown numbers, and they can't call back.
+Reading your data works on the free plan; sending SMS, click-to-call, campaigns and detailed statistics need a
+premium inSIM plan (tools marked *premium* below).
 
-## The solution
+## Before you start
 
-`insim-mcp` is a Model Context Protocol server that gives any AI agent the ability to send SMS, make calls, qualify leads, and manage contacts — all through a real mobile phone with a real number.
+- An inSIM account, and the **Ardary inSIM** app on your Android phone
+  ([Google Play](https://play.google.com/store/apps/details?id=com.wstechnologies.ardarysolo)), signed in to that account.
+- Your access key: in the inSIM web app ([www.insim.app](https://www.insim.app)), **Settings > Integrations > API key**.
+- [uv](https://docs.astral.sh/uv/) (to run `uvx insim-mcp`) or Python 3.10+ with pip.
+
+## Install
+
+With uv, there is nothing to install: MCP clients start the server with `uvx insim-mcp`, which fetches it from PyPI.
+
+With pip:
+
+```bash
+pip install insim-mcp
+```
+
+The command is then `insim-mcp` instead of `uvx insim-mcp` in the examples below.
+
+From the source on GitHub (latest commit):
 
 ```bash
 pip install git+https://github.com/ReachTechnologies/insim-mcp.git
 ```
 
-One install. 53 tools. Your agent gets a real phone.
+## Configure your MCP client
 
-## Compatible clients
-
-The server speaks the **stdio** transport only: the client starts `insim-mcp` as a local process.
+The server speaks the **stdio** transport only: the client starts it as a local process.
 Any MCP client or agent framework that can launch a local stdio server can use it (Claude Code, Claude Desktop,
 Cursor, Windsurf, VS Code, Cline, and the MCP adapters of LangChain, Pydantic AI and others).
 Clients that only accept a remote HTTP URL (for example ChatGPT connectors) cannot use it as is.
 
-## Quickstart
-
-### Install
-
-`insim-mcp` is not published on PyPI yet. Install it from GitHub:
-
-```bash
-pip install git+https://github.com/ReachTechnologies/insim-mcp.git
-```
-
-Get your API credentials from your [inSIM account settings](https://www.insim.app) under API.
-
 ### Claude Code
 
-Add to your `.mcp.json`:
+```bash
+claude mcp add --env INSIM_LOGIN=your@email.com --env INSIM_ACCESS_KEY=your-access-key \
+  --transport stdio insim -- uvx insim-mcp
+```
+
+Or add it to `.mcp.json` in your project:
 
 ```json
 {
   "mcpServers": {
     "insim": {
-      "command": "insim-mcp",
+      "command": "uvx",
+      "args": ["insim-mcp"],
       "env": {
         "INSIM_LOGIN": "your@email.com",
         "INSIM_ACCESS_KEY": "your-access-key"
@@ -68,7 +84,8 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
 {
   "mcpServers": {
     "insim": {
-      "command": "insim-mcp",
+      "command": "uvx",
+      "args": ["insim-mcp"],
       "env": {
         "INSIM_LOGIN": "your@email.com",
         "INSIM_ACCESS_KEY": "your-access-key"
@@ -78,16 +95,18 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
 }
 ```
 
+Claude Desktop may not see `uvx` if it is not on the system PATH: then put the full path (`which uvx`) in `command`.
+
 ### Cursor
 
-Add to `.cursor/mcp.json` in your project:
+Add to `.cursor/mcp.json` in your project (or `~/.cursor/mcp.json` for all projects):
 
 ```json
 {
   "mcpServers": {
     "insim": {
-      "command": "insim-mcp",
-      "args": [],
+      "command": "uvx",
+      "args": ["insim-mcp"],
       "env": {
         "INSIM_LOGIN": "your@email.com",
         "INSIM_ACCESS_KEY": "your-access-key"
@@ -99,19 +118,19 @@ Add to `.cursor/mcp.json` in your project:
 
 ### Other clients
 
-Use the same stdio entry: command `insim-mcp`, no arguments, and the two environment variables below.
+Use the same stdio entry: command `uvx` with argument `insim-mcp` (or command `insim-mcp` after `pip install`),
+and the environment variables below.
 
-### Environment Variables
+### Environment variables
 
-For any client, you can also set credentials as environment variables:
+| Variable | Required | Value |
+|----------|----------|-------|
+| `INSIM_LOGIN` | yes | The e-mail address of your inSIM account |
+| `INSIM_ACCESS_KEY` | yes | Your access key (Settings > Integrations > API key) |
+| `INSIM_BASE_URL` | no | API base URL, default `https://www.insim.app` |
 
-```bash
-export INSIM_LOGIN="your@email.com"
-export INSIM_ACCESS_KEY="your-access-key"
-```
-
-Optional: `INSIM_BASE_URL` (default `https://www.insim.app`). It must start with `https://`, because the
-credentials travel in each request body. TLS certificates are always verified.
+`INSIM_BASE_URL` must start with `https://`, because the credentials travel in each request body. TLS certificates
+are always verified.
 
 ### Errors
 
@@ -240,33 +259,28 @@ Tools marked *premium* below need a paid inSIM plan.
 - **Morning briefing** — summarize overnight SMS, missed calls, delivery reports
 - **CRM operations** — search contacts, manage tags, track engagement stats
 
-## Authentication
-
-All tools use the `INSIM_LOGIN` and `INSIM_ACCESS_KEY` environment variables. Set them in your MCP client config or export them in your shell.
-
-Get your credentials from your [inSIM account](https://www.insim.app) under Settings > API.
-
-## Requirements
-
-- Python 3.10+
-- An inSIM account with API access
-- The [inSIM Android app](https://play.google.com/store/apps/details?id=com.wstechnologies.ardarysolo) installed on your phone
-
 ## Study cases
 
 | Sector | Use Case | Description |
 |--------|----------|-------------|
-| E-commerce | [Night support AI agent](./docs/use-cases/ecommerce-night-support.md) | AI triages SMS, auto-replies simple questions, flags complex ones |
-| Recruitment | [Autonomous prospecting agent](./docs/use-cases/autonomous-prospecting-agent.md) | AI contacts 50 candidates/day, qualifies responses, builds pipeline |
-| SaaS | [SMS onboarding](./docs/use-cases/saas-sms-onboarding.md) | AI sends personalized nudges at key onboarding moments |
-| Healthcare | [Appointment reminders](./docs/use-cases/healthtech-appointment-reminders.md) | AI sends reminders, handles rescheduling via SMS |
-| Logistics | [Delivery notifications](./docs/use-cases/logistics-delivery-notifications.md) | AI proactively updates customers on package status |
-| Finance | [Debt collection agent](./docs/use-cases/debt-collection-followup.md) | AI sends graduated payment reminders, tracks responses |
-| Product | [Competitive intelligence alerts](./docs/use-cases/competitive-intelligence-alerts.md) | AI monitors competitors, sends concise SMS alerts |
+| E-commerce | [Night support AI agent](https://github.com/ReachTechnologies/insim-mcp/blob/main/docs/use-cases/ecommerce-night-support.md) | AI triages SMS, auto-replies simple questions, flags complex ones |
+| Recruitment | [Autonomous prospecting agent](https://github.com/ReachTechnologies/insim-mcp/blob/main/docs/use-cases/autonomous-prospecting-agent.md) | AI contacts 50 candidates/day, qualifies responses, builds pipeline |
+| SaaS | [SMS onboarding](https://github.com/ReachTechnologies/insim-mcp/blob/main/docs/use-cases/saas-sms-onboarding.md) | AI sends personalized nudges at key onboarding moments |
+| Healthcare | [Appointment reminders](https://github.com/ReachTechnologies/insim-mcp/blob/main/docs/use-cases/healthtech-appointment-reminders.md) | AI sends reminders, handles rescheduling via SMS |
+| Logistics | [Delivery notifications](https://github.com/ReachTechnologies/insim-mcp/blob/main/docs/use-cases/logistics-delivery-notifications.md) | AI proactively updates customers on package status |
+| Finance | [Debt collection agent](https://github.com/ReachTechnologies/insim-mcp/blob/main/docs/use-cases/debt-collection-followup.md) | AI sends graduated payment reminders, tracks responses |
+| Product | [Competitive intelligence alerts](https://github.com/ReachTechnologies/insim-mcp/blob/main/docs/use-cases/competitive-intelligence-alerts.md) | AI monitors competitors, sends concise SMS alerts |
 
 > See also: [insim-cli study cases](https://github.com/ReachTechnologies/insim-cli#study-cases) (terminal scripts) and [n8n-nodes-insim study cases](https://github.com/ReachTechnologies/n8n-nodes-insim#study-cases) (no-code workflows).
 
 ## Changelog
+
+### 1.1.1
+
+- First release on PyPI: install with `pip install insim-mcp`, or run with `uvx insim-mcp`.
+- README rewritten around the product (your Android phone and SIM as the telephony back end) with PyPI-based
+  setup for Claude Code, Claude Desktop and Cursor; package metadata and MCP Registry `server.json` added.
+  No change to the tools.
 
 ### 1.1.0
 
@@ -285,11 +299,11 @@ Get your credentials from your [inSIM account](https://www.insim.app) under Sett
 
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup and guidelines.
+See [CONTRIBUTING.md](https://github.com/ReachTechnologies/insim-mcp/blob/main/CONTRIBUTING.md) for development setup and guidelines.
 
 ## License
 
-Apache 2.0 — see [LICENSE](./LICENSE).
+Apache 2.0 — see [LICENSE](https://github.com/ReachTechnologies/insim-mcp/blob/main/LICENSE).
 
 ---
 

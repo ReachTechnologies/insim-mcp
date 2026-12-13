@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "insim-mcp"
-version = "1.1.0"
-description = "MCP server connecting AI agents to real mobile telephony — send SMS, make calls, qualify leads through a real phone number"
+version = "1.1.1"
+description = "MCP server for inSIM: your AI agent sends and reads SMS, starts calls and runs SMS campaigns from your own Android phone and SIM"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
@@ -15,7 +15,11 @@ authors = [
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Topic :: Communications",
     "Topic :: Communications :: Telephony",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Operating System :: OS Independent",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
@@ -27,12 +31,15 @@ dependencies = [
     "mcp[cli]>=1.7.0,<2",
     "httpx>=0.27.0",
 ]
-keywords = ["mcp", "sms", "telephony", "ai-agent", "claude", "insim"]
+keywords = ["mcp", "mcp-server", "model-context-protocol", "sms", "sms-campaign", "telephony", "click-to-call", "android", "ai-agent", "claude", "insim"]
 
 [project.urls]
 Homepage = "https://www.insim.app"
 Repository = "https://github.com/ReachTechnologies/insim-mcp"
 Documentation = "https://github.com/ReachTechnologies/insim-mcp#readme"
+Issues = "https://github.com/ReachTechnologies/insim-mcp/issues"
+Changelog = "https://github.com/ReachTechnologies/insim-mcp#changelog"
+"API reference" = "https://github.com/ReachTechnologies/insim-api"
 
 [project.scripts]
 insim-mcp = "insim_mcp.server:main"

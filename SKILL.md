@@ -13,8 +13,10 @@ Connect any AI agent to real mobile telephony. One local MCP server (stdio) for 
 ## Installation
 
 ```bash
-pip install git+https://github.com/ReachTechnologies/insim-mcp.git
+pip install insim-mcp
 ```
+
+Or run it without installing, with uv: `uvx insim-mcp`.
 
 ## Configuration (Claude Code)
 
@@ -22,7 +24,8 @@ pip install git+https://github.com/ReachTechnologies/insim-mcp.git
 {
   "mcpServers": {
     "insim": {
-      "command": "insim-mcp",
+      "command": "uvx",
+      "args": ["insim-mcp"],
       "env": {
         "INSIM_LOGIN": "your@email.com",
         "INSIM_ACCESS_KEY": "your-access-key"

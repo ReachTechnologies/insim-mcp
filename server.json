@@ -1,0 +1,46 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ReachTechnologies/insim-mcp",
+  "title": "inSIM",
+  "description": "Send and read SMS, start calls and run SMS campaigns from your own Android phone and SIM card.",
+  "websiteUrl": "https://www.insim.app",
+  "repository": {
+    "url": "https://github.com/ReachTechnologies/insim-mcp",
+    "source": "github"
+  },
+  "version": "1.1.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "insim-mcp",
+      "version": "1.1.1",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "INSIM_LOGIN",
+          "description": "E-mail address of your inSIM account",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "INSIM_ACCESS_KEY",
+          "description": "inSIM access key (web app: Settings > Integrations > API key)",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "INSIM_BASE_URL",
+          "description": "API base URL; must start with https://",
+          "isRequired": false,
+          "default": "https://www.insim.app",
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

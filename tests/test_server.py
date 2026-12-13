@@ -18,6 +18,12 @@ READ_TOOLS = {
     "call_campaign_detail", "call_campaign_stats",
 }
 SEND_TOOLS = {"send_sms", "send_sms_batch", "send_template", "start_campaign", "click_to_call"}
+DESTRUCTIVE_TOOLS = SEND_TOOLS | {
+    "delete_contact", "delete_list", "delete_template", "delete_qualification_option", "delete_call_campaign",
+    "cancel_campaign", "remove_contacts_from_list", "manage_webhooks", "manage_contact_tags", "switch_contact_pro",
+    "add_contacts", "qualify_call", "update_list", "update_template", "update_qualification_option",
+    "update_call_campaign",
+}
 
 
 @pytest.fixture
@@ -147,6 +153,8 @@ def test_every_tool_has_annotations():
             assert a.destructiveHint is not None and a.idempotentHint is not None, t.name
         if t.name in SEND_TOOLS:
             assert a.destructiveHint is True and a.idempotentHint is False, t.name
+        if not a.readOnlyHint:
+            assert a.destructiveHint is (t.name in DESTRUCTIVE_TOOLS), t.name
 
 
 # --- webhooks -----------------------------------------------------------------
@@ -305,3 +313,15 @@ def test_add_contacts_nothing_saved_is_error(api):
         server.add_contacts([{"phone_number": "0600000000"}])
     err = json.loads(str(exc.value))
     assert err["rejected"][0]["phone_number"] == "0600000000" and err["http_status"] == 422
+
+
+def test_add_contacts_summary_not_overwritten_by_api(api):
+    api.respond(httpx.Response(200, json={"success": True, "saved": 1, "failed": 0, "rejected": [], "summary": "api"}))
+    assert json.loads(server.add_contacts([{"phone_number": "+33612345678"}]))["summary"] == "1 saved, 0 rejected"
+
+
+def test_irreversible_tools_warn_against_blind_retry():
+    for name in ("send_sms", "send_sms_batch", "send_template", "start_campaign", "click_to_call"):
+        doc = getattr(server, name).__doc__
+        assert "Irreversible" in doc and "do NOT retry blindly" in doc, name
+    assert "confirm each URL" in server.manage_webhooks.__doc__

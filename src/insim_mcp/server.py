@@ -415,6 +415,9 @@ def manage_webhooks(
 ) -> str:
     """Read or configure account webhooks. Premium feature.
 
+    action="set" makes inSIM send the account's SMS and call data to the given URLs: confirm each URL
+    with the user before setting it.
+
     With action="set", only the webhooks you pass are changed; the others are left as they are.
     Pass an empty string to disable one webhook.
 
@@ -610,6 +613,10 @@ def cancel_campaign(campaign_id: str) -> str:
 def start_campaign(campaign_id: str) -> str:
     """Launch a campaign — this sends SMS to all recipients. Premium feature.
 
+    Irreversible: confirm the campaign (recipients, text) with the user first.
+    After a network error or timeout, do NOT retry blindly: the campaign may have started.
+    Check its status with campaign_detail first.
+
     Args:
         campaign_id: Campaign ID to start. Must be status 0 with recipients.
     """
@@ -801,6 +808,12 @@ def delete_template(template_id: str) -> str:
 def send_template(template_id: str, recipients: list[dict]) -> str:
     """Send a template to one or more recipients with personalized variables. Premium feature.
 
+    Irreversible: real SMS go out and use credits. Confirm the recipients and the text with the user first.
+    After a network error or timeout, do NOT retry blindly: the request may have gone through. Check
+    sms_conversation or sms_delivery_status first.
+    success: true only means the request was accepted. The sending backend's reply is under result and
+    can hold per-message errors (e.g. #003 opted-out number, #007 invalid number): read it and report them.
+
     Args:
         template_id: Template ID to send.
         recipients: List of recipients, each with phone_number and variables dict.
@@ -854,6 +867,12 @@ def send_sms(
 ) -> str:
     """Send an SMS to a single phone number. Premium feature.
 
+    Irreversible: real SMS go out and use credits. Confirm the recipients and the text with the user first.
+    After a network error or timeout, do NOT retry blindly: the request may have gone through. Check
+    sms_conversation or sms_delivery_status first.
+    success: true only means the request was accepted. The sending backend's reply is under result and
+    can hold per-message errors (e.g. #003 opted-out number, #007 invalid number): read it and report them.
+
     Args:
         phone_number: Recipient phone number (international or local format).
         message: SMS body. Use [link] for tracked URL.
@@ -875,6 +894,12 @@ def send_sms(
 @mcp.tool(annotations=SEND)
 def send_sms_batch(messages: list[dict]) -> str:
     """Send SMS to multiple recipients in a single batch. Premium feature.
+
+    Irreversible: real SMS go out and use credits. Confirm the recipients and the text with the user first.
+    After a network error or timeout, do NOT retry blindly: the request may have gone through. Check
+    sms_conversation or sms_delivery_status first.
+    success: true only means the request was accepted. The sending backend's reply is under result and
+    can hold per-message errors (e.g. #003 opted-out number, #007 invalid number): read it and report them.
 
     Args:
         messages: List of messages, each with phone_number and message, and optional
@@ -907,14 +932,17 @@ def add_contacts(contacts: list[dict]) -> str:
     body = _api_post("/api/v2/addcontacts", {"contacts": contacts})
     if "saved" in body:
         rejected = ", ".join(str(r.get("phone_number")) for r in body.get("rejected") or [])
-        body = {"summary": f"{body['saved']} saved, {body.get('failed', 0)} rejected"
-                           + (f": {rejected}" if rejected else ""), **body}
+        body = {**body, "summary": f"{body['saved']} saved, {body.get('failed', 0)} rejected"
+                + (f": {rejected}" if rejected else "")}
     return json.dumps(body)
 
 
 @mcp.tool(annotations=SEND)
 def click_to_call(phone_number: str) -> str:
     """Initiate a click-to-call via the connected inSIM device. Premium feature.
+
+    Irreversible: the phone really dials. Confirm the number with the user first.
+    After a network error or timeout, do NOT retry blindly: the call may have started. Check list_calls first.
 
     Args:
         phone_number: Phone number to call.

@@ -275,3 +275,15 @@ def test_call_campaign_tools(api, call, path, body):
 def test_update_call_campaign_sends_only_given_fields(api):
     server.update_call_campaign("c1", min_call_duration=0, description="")
     assert sent(api) == {"campaign_id": "c1", "description": "", "min_call_duration": 0}
+
+
+def test_campaign_stats_docstring_warns_sent_is_not_all_sent():
+    doc = server.campaign_stats.__doc__
+    assert "total = delivered + sent + failed + pending" in doc
+    assert "stats.sent is NOT the number of SMS sent" in doc
+
+
+def test_add_contacts_passes_null_and_empty_fields_through(api):
+    contacts = [{"phone_number": "+33600000000", "firstname": None, "company": ""}]
+    server.add_contacts(contacts)
+    assert sent(api) == {"contacts": contacts}

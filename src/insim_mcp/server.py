@@ -627,6 +627,12 @@ def campaign_stats(campaign_id: str, filter: str = "all", limit: int = 50, curso
     replied_at and stopped. A reply is the first inbound SMS from that number after the campaign
     was created (it can be a "STOP"). Dates are ISO 8601 UTC.
 
+    Delivery: each row is exactly one of delivered (receipt received), sent (sent, still waiting
+    for a delivery receipt), failed (receipt says not delivered, or not sent for lack of credit),
+    pending (not sent yet); stats counts them, so total = delivered + sent + failed + pending.
+    stats.sent is NOT the number of SMS sent: never report it as such (failed also counts SMS
+    never sent for lack of credit). delivery_rate = delivered / total, in %.
+
     Follow-up with the rows:
     - Read the whole conversation: sms_conversation(phone_number=row.phone_number).
     - Reply to one person: send_sms(phone_number=row.phone_number, message=...).
@@ -883,8 +889,13 @@ def send_sms_batch(messages: list[dict]) -> str:
 def add_contacts(contacts: list[dict]) -> str:
     """Add or update contacts (upsert by phone number). Free feature.
 
+    When the number already exists, only the fields you pass are changed: an omitted or null field
+    keeps its stored value, and "" clears it. Use the international format (+33...): a number in
+    local format (06...) does not match the existing contact, whose omitted fields are then emptied.
+
     Args:
-        contacts: List of contacts with phone_number (required), firstname, lastname, email, address.
+        contacts: List of contacts with phone_number (required) and optional firstname, lastname,
+            email, address, company.
             Example: [{"phone_number": "+33612345678", "firstname": "Jean", "lastname": "Dupont"}]
     """
     return json.dumps(_api_post("/api/v2/addcontacts", {"contacts": contacts}))

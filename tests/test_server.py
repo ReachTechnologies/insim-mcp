@@ -287,3 +287,21 @@ def test_add_contacts_passes_null_and_empty_fields_through(api):
     contacts = [{"phone_number": "+33600000000", "firstname": None, "company": ""}]
     server.add_contacts(contacts)
     assert sent(api) == {"contacts": contacts}
+
+
+def test_add_contacts_partial_failure_is_summarised(api):
+    api.respond(httpx.Response(200, json={"success": True, "saved": 1, "failed": 1,
+                                          "rejected": [{"phone_number": "0600000000", "errors": ["#001"]}]}))
+    out = json.loads(server.add_contacts([{"phone_number": "+33612345678"}, {"phone_number": "0600000000"}]))
+    assert out["summary"] == "1 saved, 1 rejected: 0600000000"
+    assert out["failed"] == 1
+
+
+def test_add_contacts_nothing_saved_is_error(api):
+    api.respond(httpx.Response(422, json={"success": False, "error_code": "VALIDATION_ERROR", "field": "contacts",
+                                          "saved": 0, "failed": 1,
+                                          "rejected": [{"phone_number": "0600000000", "errors": ["#001"]}]}))
+    with pytest.raises(ToolError) as exc:
+        server.add_contacts([{"phone_number": "0600000000"}])
+    err = json.loads(str(exc.value))
+    assert err["rejected"][0]["phone_number"] == "0600000000" and err["http_status"] == 422

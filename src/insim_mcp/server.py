@@ -890,15 +890,26 @@ def add_contacts(contacts: list[dict]) -> str:
     """Add or update contacts (upsert by phone number). Free feature.
 
     When the number already exists, only the fields you pass are changed: an omitted or null field
-    keeps its stored value, and "" clears it. Use the international format (+33...): a number in
-    local format (06...) does not match the existing contact, whose omitted fields are then emptied.
+    keeps its stored value, and "" clears it. Always send international numbers (+33...): a local
+    number (06...) is read with the account's country, so it is rejected if invalid there, and if
+    valid it does not match the existing contact, whose omitted fields are then emptied.
+
+    Contacts are saved one by one. The result has saved, failed and rejected
+    ([{"phone_number": <as sent>, "errors": ["#001"]}], #001 invalid number, #002 empty number)
+    and a summary line. Tell the user "N saved, M rejected: <numbers>"; never report success
+    while failed > 0 without naming the rejected numbers. If none is saved, the tool returns an error.
 
     Args:
         contacts: List of contacts with phone_number (required) and optional firstname, lastname,
             email, address, company.
             Example: [{"phone_number": "+33612345678", "firstname": "Jean", "lastname": "Dupont"}]
     """
-    return json.dumps(_api_post("/api/v2/addcontacts", {"contacts": contacts}))
+    body = _api_post("/api/v2/addcontacts", {"contacts": contacts})
+    if "saved" in body:
+        rejected = ", ".join(str(r.get("phone_number")) for r in body.get("rejected") or [])
+        body = {"summary": f"{body['saved']} saved, {body.get('failed', 0)} rejected"
+                           + (f": {rejected}" if rejected else ""), **body}
+    return json.dumps(body)
 
 
 @mcp.tool(annotations=SEND)

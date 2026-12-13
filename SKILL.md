@@ -8,12 +8,12 @@ description: >-
 
 # insim-mcp
 
-Connect any AI agent to real mobile telephony. One MCP server, 20+ compatible clients.
+Connect any AI agent to real mobile telephony. One local MCP server (stdio) for any MCP client.
 
 ## Installation
 
 ```bash
-pip install insim-mcp
+pip install git+https://github.com/ReachTechnologies/insim-mcp.git
 ```
 
 ## Configuration (Claude Code)
@@ -69,5 +69,5 @@ pip install insim-mcp
 1. Check credits with `account_info` before sending SMS
 2. Use `search_contacts` for fuzzy name matching — handles typos and inversions
 3. Always confirm with the user before `send_sms` or `start_campaign`
-4. Campaign status: 0=ready, 1=launched, 3=completed. Only status 0 can be started.
+4. Campaign status: 0=ready, 1=launched, 2=draft without recipients, 3=completed. Only status 0 can be started; 0 and 2 can be cancelled.
 5. Use `sms_conversation` to get full context before replying

@@ -16,8 +16,16 @@ git clone https://github.com/ReachTechnologies/insim-mcp.git
 cd insim-mcp
 python -m venv venv
 source venv/bin/activate  # or venv\Scripts\activate on Windows
-pip install -e .
+pip install -e . pytest
 ```
+
+### Run the tests
+
+```bash
+pytest
+```
+
+The tests mock the inSIM API: no network, no credentials needed.
 
 ### Run the server locally
 
@@ -32,7 +40,7 @@ The server runs on stdio by default (MCP standard transport).
 ## Adding a New Tool
 
 1. Edit `src/insim_mcp/server.py`
-2. Add a new function with `@mcp.tool()` decorator
+2. Add a new function with the `@mcp.tool(annotations=...)` decorator (`READ_ONLY`, `CREATE`, `ADD`, `OVERWRITE` or `SEND`)
 3. Use `_api_post()` helper for API calls
 4. Return `json.dumps(result)` for consistent output
 5. Add type hints and docstring (used by MCP for tool description)
@@ -40,7 +48,7 @@ The server runs on stdio by default (MCP standard transport).
 ### Example
 
 ```python
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def my_new_tool(param: str, limit: int = 10) -> str:
     """Description shown to AI agents.
 
@@ -62,7 +70,7 @@ def my_new_tool(param: str, limit: int = 10) -> str:
 
 1. Fork the repo and create a feature branch
 2. Make your changes
-3. Test with a real MCP client (Claude Code, Cursor, etc.)
+3. Add a test in `tests/` and run `pytest`
 4. Submit a PR with a clear description
 
 ## Reporting Issues

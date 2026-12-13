@@ -1,11 +1,10 @@
 # insim-mcp
 
 > **Connect any AI agent to real mobile telephony.**
-> One MCP server. 20+ compatible clients.
+> One local MCP server (stdio) for any MCP client.
 
-[![PyPI version](https://img.shields.io/pypi/v/insim-mcp.svg)](https://pypi.org/project/insim-mcp/)
 [![MCP](https://img.shields.io/badge/MCP-compatible-brightgreen.svg)](https://modelcontextprotocol.io)
-[![Python 3.10+](https://img.shields.io/pypi/pyversions/insim-mcp.svg)](https://pypi.org/project/insim-mcp/)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
 ## The problem
@@ -19,31 +18,26 @@ VoIP and virtual numbers don't work: customers don't pick up unknown numbers, an
 `insim-mcp` is a Model Context Protocol server that gives any AI agent the ability to send SMS, make calls, qualify leads, and manage contacts — all through a real mobile phone with a real number.
 
 ```bash
-pip install insim-mcp
+pip install git+https://github.com/ReachTechnologies/insim-mcp.git
 ```
 
 One install. 46 tools. Your agent gets a real phone.
 
 ## Compatible clients
 
-**IDE & code agents:**
-Claude Code, Cursor, Windsurf, VS Code + Copilot, Cline, Kiro (AWS), Codex CLI (OpenAI), Augment Code, OpenClaw
-
-**AI agents:**
-Claude Desktop, ChatGPT (via connectors), Devin, Manus AI, Mistral Le Chat
-
-**Agent frameworks:**
-LangChain / LangGraph, CrewAI, AutoGen (Microsoft), Pydantic AI, Vercel AI SDK, Semantic Kernel, Mastra
-
-**Orchestrators:**
-Glama, Smithery, PulseMCP, MCP Registry (GitHub)
+The server speaks the **stdio** transport only: the client starts `insim-mcp` as a local process.
+Any MCP client or agent framework that can launch a local stdio server can use it (Claude Code, Claude Desktop,
+Cursor, Windsurf, VS Code, Cline, and the MCP adapters of LangChain, Pydantic AI and others).
+Clients that only accept a remote HTTP URL (for example ChatGPT connectors) cannot use it as is.
 
 ## Quickstart
 
 ### Install
 
+`insim-mcp` is not published on PyPI yet. Install it from GitHub:
+
 ```bash
-pip install insim-mcp
+pip install git+https://github.com/ReachTechnologies/insim-mcp.git
 ```
 
 Get your API credentials from your [inSIM account settings](https://www.insim.app) under API.
@@ -103,25 +97,9 @@ Add to `.cursor/mcp.json` in your project:
 }
 ```
 
-### Windsurf
+### Other clients
 
-Add to your Windsurf MCP config:
-
-```json
-{
-  "mcpServers": {
-    "insim": {
-      "serverUrl": "http://localhost:8000/mcp",
-      "env": {
-        "INSIM_LOGIN": "your@email.com",
-        "INSIM_ACCESS_KEY": "your-access-key"
-      }
-    }
-  }
-}
-```
-
-> For Windsurf, run `insim-mcp --http 8000` to start in HTTP mode, then configure the `serverUrl` above.
+Use the same stdio entry: command `insim-mcp`, no arguments, and the two environment variables below.
 
 ### Environment Variables
 
@@ -131,6 +109,17 @@ For any client, you can also set credentials as environment variables:
 export INSIM_LOGIN="your@email.com"
 export INSIM_ACCESS_KEY="your-access-key"
 ```
+
+Optional: `INSIM_BASE_URL` (default `https://www.insim.app`). It must start with `https://`, because the
+credentials travel in each request body. TLS certificates are always verified.
+
+### Errors
+
+When the API refuses a call (for example `LICENSE_REQUIRED` on a free plan, or a rate limit), the tool returns an
+MCP error (`isError: true`) whose text is the API's JSON error plus `http_status` and, when the API sends one,
+`retry_after`.
+
+Tools marked *premium* below need a paid inSIM plan.
 
 ## Available tools
 
@@ -172,14 +161,14 @@ export INSIM_ACCESS_KEY="your-access-key"
 | `create_qualification_option` | Create a qualification category |
 | `update_qualification_option` | Rename a category |
 | `delete_qualification_option` | Delete a category |
-| `qualification_stats` | Qualification statistics |
+| `qualification_stats` | Qualification statistics (premium) |
 
 ### Account (2 tools)
 
 | Tool | Description |
 |------|-------------|
 | `account_info` | Account details, credits, connected devices |
-| `manage_webhooks` | Configure webhook URLs for SMS, calls, delivery |
+| `manage_webhooks` | Read webhook URLs, or set only the ones you pass (premium) |
 
 ### Lists (8 tools)
 
@@ -187,8 +176,8 @@ export INSIM_ACCESS_KEY="your-access-key"
 |------|-------------|
 | `list_lists` | List all contact lists |
 | `create_list` | Create a new contact list |
-| `list_detail` | Get list details with contacts |
-| `update_list` | Rename a list |
+| `list_detail` | Get list details and members, paginated |
+| `update_list` | Rename a list or change its description |
 | `delete_list` | Delete a list |
 | `add_contacts_to_list` | Add specific contacts to a list |
 | `remove_contacts_from_list` | Remove contacts from a list |
@@ -198,11 +187,11 @@ export INSIM_ACCESS_KEY="your-access-key"
 
 | Tool | Description |
 |------|-------------|
-| `list_campaigns` | List all campaigns |
-| `create_campaign` | Create an SMS campaign |
+| `list_campaigns` | List campaigns, paginated |
+| `create_campaign` | Create an SMS campaign (premium) |
 | `campaign_detail` | Get campaign details and stats |
 | `cancel_campaign` | Cancel a pending campaign |
-| `start_campaign` | Launch a campaign (sends real SMS) |
+| `start_campaign` | Launch a campaign (sends real SMS, premium) |
 
 ### Templates (5 tools)
 
@@ -212,23 +201,23 @@ export INSIM_ACCESS_KEY="your-access-key"
 | `create_template` | Create a template with variables |
 | `update_template` | Update template content |
 | `delete_template` | Delete a template |
-| `send_template` | Send SMS using a template |
+| `send_template` | Send SMS using a template (premium) |
 
 ### Stats (2 tools)
 
 | Tool | Description |
 |------|-------------|
 | `stats_overview` | SMS, calls, clicks, contacts summary |
-| `stats_clicks` | Link click tracking details |
+| `stats_clicks` | Link click tracking details, paginated (premium) |
 
 ### Sending (4 tools)
 
 | Tool | Description |
 |------|-------------|
-| `send_sms` | Send an SMS to a phone number |
-| `send_sms_batch` | Send SMS to multiple recipients |
+| `send_sms` | Send an SMS now or at a set time, with your own correlation id (premium) |
+| `send_sms_batch` | Send SMS to multiple recipients (premium) |
 | `add_contacts` | Create or update contacts in bulk |
-| `click_to_call` | Initiate a call via connected device |
+| `click_to_call` | Initiate a call via connected device (premium) |
 
 ## What agents can do with insim-mcp
 

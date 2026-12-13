@@ -6,7 +6,7 @@ insim-mcp tools via the Claude API. It contacts candidates, monitors
 responses, and qualifies leads.
 
 Prerequisites:
-    pip install anthropic insim-mcp
+    pip install anthropic git+https://github.com/ReachTechnologies/insim-mcp.git
     export ANTHROPIC_API_KEY="your-api-key"
     export INSIM_LOGIN="your@email.com"
     export INSIM_ACCESS_KEY="your-access-key"

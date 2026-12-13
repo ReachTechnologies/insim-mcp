@@ -703,6 +703,9 @@ def call_campaign_detail(campaign_id: str, limit: int = 50, cursor: str = "") ->
 
     Member flags, since the campaign was created: called (outgoing call longer than min_call_duration),
     called_back (incoming answered call longer than min_call_duration), sms_sent, sms_received.
+    Without the campaign statistics licence the four flags are null and a top-level premium_required
+    object is returned: then say the call state needs a premium plan (premium_required.upgrade_hint),
+    never that the members were not called.
     Use phone_number with click_to_call, send_sms or sms_conversation to follow up.
 
     Args:

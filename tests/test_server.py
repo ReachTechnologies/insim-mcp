@@ -325,3 +325,8 @@ def test_irreversible_tools_warn_against_blind_retry():
         doc = getattr(server, name).__doc__
         assert "Irreversible" in doc and "do NOT retry blindly" in doc, name
     assert "confirm each URL" in server.manage_webhooks.__doc__
+
+
+def test_call_campaign_detail_explains_null_flags():
+    doc = server.call_campaign_detail.__doc__
+    assert "premium_required" in doc and "never that the members were not called" in doc

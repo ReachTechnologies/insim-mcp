@@ -3,7 +3,7 @@ name: insim-mcp
 description: >-
   MCP server connecting AI agents to real mobile telephony — send SMS, make calls,
   qualify leads, manage contacts and campaigns through a real phone number.
-  46 tools across 10 domains. Compatible with Claude Code, Cursor, Windsurf, and 20+ clients.
+  53 tools across 11 domains. Works with any MCP client that can launch a local stdio server.
 ---
 
 # insim-mcp
@@ -52,8 +52,11 @@ pip install git+https://github.com/ReachTechnologies/insim-mcp.git
 ### Lists (8 tools)
 `list_lists`, `create_list`, `list_detail`, `update_list`, `delete_list`, `add_contacts_to_list`, `remove_contacts_from_list`, `add_all_contacts_to_list`
 
-### Campaigns (5 tools)
-`list_campaigns`, `create_campaign`, `campaign_detail`, `cancel_campaign`, `start_campaign`
+### Campaigns (6 tools)
+`list_campaigns`, `create_campaign`, `campaign_detail`, `cancel_campaign`, `start_campaign`, `campaign_stats`
+
+### Call campaigns (6 tools)
+`list_call_campaigns`, `create_call_campaign`, `call_campaign_detail`, `update_call_campaign`, `delete_call_campaign`, `call_campaign_stats`
 
 ### Templates (5 tools)
 `list_templates`, `create_template`, `update_template`, `delete_template`, `send_template`
@@ -71,3 +74,4 @@ pip install git+https://github.com/ReachTechnologies/insim-mcp.git
 3. Always confirm with the user before `send_sms` or `start_campaign`
 4. Campaign status: 0=ready, 1=launched, 2=draft without recipients, 3=completed. Only status 0 can be started; 0 and 2 can be cancelled.
 5. Use `sms_conversation` to get full context before replying
+6. After a campaign, `campaign_stats` with a `filter` (e.g. `clicked_no_reply`) gives the people to follow up; never re-target rows with `stopped=true`

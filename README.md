@@ -21,7 +21,7 @@ VoIP and virtual numbers don't work: customers don't pick up unknown numbers, an
 pip install git+https://github.com/ReachTechnologies/insim-mcp.git
 ```
 
-One install. 46 tools. Your agent gets a real phone.
+One install. 53 tools. Your agent gets a real phone.
 
 ## Compatible clients
 
@@ -183,7 +183,7 @@ Tools marked *premium* below need a paid inSIM plan.
 | `remove_contacts_from_list` | Remove contacts from a list |
 | `add_all_contacts_to_list` | Add all contacts to a list |
 
-### Campaigns (5 tools)
+### Campaigns (6 tools)
 
 | Tool | Description |
 |------|-------------|
@@ -192,6 +192,18 @@ Tools marked *premium* below need a paid inSIM plan.
 | `campaign_detail` | Get campaign details and stats |
 | `cancel_campaign` | Cancel a pending campaign |
 | `start_campaign` | Launch a campaign (sends real SMS, premium) |
+| `campaign_stats` | Campaign results: delivery, clicks, replies, opt-outs, one row per recipient with filters (premium) |
+
+### Call campaigns (6 tools)
+
+| Tool | Description |
+|------|-------------|
+| `list_call_campaigns` | List call campaigns, paginated |
+| `create_call_campaign` | Create a call campaign on a contact list (premium) |
+| `call_campaign_detail` | Members with their call state (called, called back, SMS sent/received), paginated |
+| `update_call_campaign` | Change only the fields you pass |
+| `delete_call_campaign` | Delete a call campaign |
+| `call_campaign_stats` | Call campaign totals and rates (premium) |
 
 ### Templates (5 tools)
 
@@ -224,6 +236,7 @@ Tools marked *premium* below need a paid inSIM plan.
 - **Answer incoming SMS** — read conversations, draft replies, send responses
 - **Qualify leads** — check missed calls, send follow-up SMS, tag contacts
 - **Run campaigns** — create lists, compose messages, launch SMS campaigns
+- **Follow up on results** — see who clicked or replied, read their replies, answer them or re-target a segment
 - **Morning briefing** — summarize overnight SMS, missed calls, delivery reports
 - **CRM operations** — search contacts, manage tags, track engagement stats
 

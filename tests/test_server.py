@@ -14,7 +14,8 @@ READ_TOOLS = {
     "list_sms", "sms_detail", "sms_conversation", "sms_delivery_status", "list_calls",
     "list_qualifications", "list_qualification_options", "qualification_stats", "account_info",
     "list_lists", "list_detail", "list_campaigns", "campaign_detail", "list_templates",
-    "stats_overview", "stats_clicks",
+    "stats_overview", "stats_clicks", "campaign_stats", "list_call_campaigns",
+    "call_campaign_detail", "call_campaign_stats",
 }
 SEND_TOOLS = {"send_sms", "send_sms_batch", "send_template", "start_campaign", "click_to_call"}
 
@@ -137,7 +138,7 @@ def anyio_backend():
 
 def test_every_tool_has_annotations():
     tools = server.mcp._tool_manager.list_tools()
-    assert len(tools) == 46
+    assert len(tools) == 53
     for t in tools:
         a = t.annotations
         assert a is not None, t.name
@@ -240,3 +241,37 @@ def test_update_list_can_clear_description(api):
 def test_update_list_keeps_description_when_omitted(api):
     server.update_list("l1", name="New")
     assert sent(api) == {"list_id": "l1", "name": "New"}
+
+
+# --- campaign results and call campaigns ----------------------------------------
+
+def test_campaign_stats_sends_filter_and_pagination(api):
+    server.campaign_stats("c1", filter="clicked_no_reply", limit=20, cursor="k")
+    assert api[-1][0] == "/api/v2/campaigns/stats"
+    assert sent(api) == {"campaign_id": "c1", "filter": "clicked_no_reply", "limit": 20, "cursor": "k"}
+
+
+def test_campaign_stats_docstring_explains_follow_up():
+    doc = server.campaign_stats.__doc__
+    for hint in ("sms_conversation", "send_sms", "create_list", "create_campaign", "stopped"):
+        assert hint in doc
+
+
+@pytest.mark.parametrize("call, path, body", [
+    (lambda: server.list_call_campaigns(cursor="k"), "/api/v2/call_campaigns", {"limit": 50, "cursor": "k"}),
+    (lambda: server.create_call_campaign("Leads", "l1"), "/api/v2/call_campaigns/create",
+     {"name": "Leads", "list_id": "l1", "min_call_duration": 0}),
+    (lambda: server.call_campaign_detail("c1", cursor="k"), "/api/v2/call_campaigns/detail",
+     {"campaign_id": "c1", "limit": 50, "cursor": "k"}),
+    (lambda: server.delete_call_campaign("c1"), "/api/v2/call_campaigns/delete", {"campaign_id": "c1"}),
+    (lambda: server.call_campaign_stats("c1"), "/api/v2/call_campaigns/stats", {"campaign_id": "c1"}),
+])
+def test_call_campaign_tools(api, call, path, body):
+    call()
+    assert api[-1][0] == path
+    assert sent(api) == body
+
+
+def test_update_call_campaign_sends_only_given_fields(api):
+    server.update_call_campaign("c1", min_call_duration=0, description="")
+    assert sent(api) == {"campaign_id": "c1", "description": "", "min_call_duration": 0}

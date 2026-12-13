@@ -1,5 +1,5 @@
-"""MCP server for inSIM API v2 — 46 tools covering contacts, SMS, calls,
-qualifications, account, lists, campaigns, templates, stats, and sending."""
+"""MCP server for inSIM API v2 — 53 tools covering contacts, SMS, calls,
+qualifications, account, lists, SMS and call campaigns, templates, stats, and sending."""
 
 import json
 import os
@@ -18,7 +18,7 @@ from insim_mcp import __version__
 mcp = FastMCP(
     "insim",
     instructions=(
-        "inSIM MCP server — manage contacts, SMS, calls, campaigns, lists, "
+        "inSIM MCP server — manage contacts, SMS, calls, lists, SMS and call campaigns (with per-recipient results), "
         "templates and statistics for the inSIM platform. "
         "All tools call the inSIM API v2 (POST-only, JSON). "
         "Auth is injected automatically from INSIM_LOGIN + INSIM_ACCESS_KEY env vars."
@@ -467,7 +467,10 @@ def create_list(name: str, description: str = "") -> str:
 
 @mcp.tool(annotations=READ_ONLY)
 def list_detail(list_id: str, limit: int = 50, cursor: str = "") -> str:
-    """Get details and members of a contact list.
+    """Get a contact list and one page of its members.
+
+    Returns list (with contact_count = total members), contacts (full contact objects), has_more and cursor.
+    A page can hold fewer than limit contacts while has_more is true (deleted contacts are skipped).
 
     Args:
         list_id: List ID.
@@ -536,7 +539,7 @@ def add_all_contacts_to_list(list_id: str) -> str:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# CAMPAIGNS (5 tools)
+# CAMPAIGNS (6 tools)
 # ═══════════════════════════════════════════════════════════════════════════
 
 @mcp.tool(annotations=READ_ONLY)
@@ -611,6 +614,135 @@ def start_campaign(campaign_id: str) -> str:
         campaign_id: Campaign ID to start. Must be status 0 with recipients.
     """
     return json.dumps(_api_post("/api/v2/campaigns/start", {"campaign_id": campaign_id}))
+
+
+@mcp.tool(annotations=READ_ONLY)
+def campaign_stats(campaign_id: str, filter: str = "all", limit: int = 50, cursor: str = "") -> str:
+    """Get the results of an SMS campaign: totals, rates, and one row per recipient. Premium feature.
+
+    stats (delivery, clicks, replies, stopped) always covers the whole campaign; filter and the
+    cursor only select which recipient rows are returned. Each row has sms_id, contact_id (null if
+    the number is not a saved contact), phone_number, firstname, lastname, delivery_status
+    (delivered, failed, sent, pending), click_count, first_click_at, replied, reply_text,
+    replied_at and stopped. A reply is the first inbound SMS from that number after the campaign
+    was created (it can be a "STOP"). Dates are ISO 8601 UTC.
+
+    Follow-up with the rows:
+    - Read the whole conversation: sms_conversation(phone_number=row.phone_number).
+    - Reply to one person: send_sms(phone_number=row.phone_number, message=...).
+    - Re-target a segment (e.g. filter="clicked_no_reply"): collect contact_id of the rows, then
+      create_list + add_contacts_to_list, or create_campaign(contact_ids=...) (phone_numbers=...
+      for rows without contact_id).
+    - Always leave out rows with stopped=true: those people opted out.
+
+    Args:
+        campaign_id: SMS campaign ID (from list_campaigns or create_campaign).
+        filter: all (default), delivered, not_delivered, clicked, no_click, replied, no_reply, clicked_no_reply.
+        limit: Recipient rows per page (1-100, default 50).
+        cursor: Pagination cursor from previous response.
+    """
+    return json.dumps(_api_post("/api/v2/campaigns/stats", {
+        "campaign_id": campaign_id, "filter": filter, "limit": limit, "cursor": cursor,
+    }))
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CALL CAMPAIGNS (6 tools)
+# ═══════════════════════════════════════════════════════════════════════════
+
+@mcp.tool(annotations=READ_ONLY)
+def list_call_campaigns(limit: int = 50, cursor: str = "") -> str:
+    """List call campaigns, newest first. Each has name, list_id, list_name, min_call_duration and members.
+
+    Args:
+        limit: Max results (1-100, default 50).
+        cursor: Pagination cursor from previous response.
+    """
+    return json.dumps(_api_post("/api/v2/call_campaigns", {"limit": limit, "cursor": cursor}))
+
+
+@mcp.tool(annotations=CREATE)
+def create_call_campaign(
+    name: str,
+    list_id: str,
+    description: str = "",
+    min_call_duration: int = 0,
+) -> str:
+    """Create a call campaign that follows the members of one contact list. Premium feature.
+
+    Calls are made from the phone; the campaign reports, per member, what happened since it was created.
+
+    Args:
+        name: Campaign name (unique among the account's call campaigns).
+        list_id: Contact list whose members are to be called.
+        description: Optional description (e.g. what to ask).
+        min_call_duration: A call counts only if it lasted more than this many seconds (default 0).
+    """
+    return json.dumps(_api_post("/api/v2/call_campaigns/create", {
+        "name": name, "list_id": list_id, "description": description,
+        "min_call_duration": min_call_duration,
+    }))
+
+
+@mcp.tool(annotations=READ_ONLY)
+def call_campaign_detail(campaign_id: str, limit: int = 50, cursor: str = "") -> str:
+    """Get a call campaign and one page of its members with their call state.
+
+    Member flags, since the campaign was created: called (outgoing call longer than min_call_duration),
+    called_back (incoming answered call longer than min_call_duration), sms_sent, sms_received.
+    Use phone_number with click_to_call, send_sms or sms_conversation to follow up.
+
+    Args:
+        campaign_id: Call campaign ID.
+        limit: Members per page (1-100, default 50).
+        cursor: Pagination cursor from previous response.
+    """
+    return json.dumps(_api_post("/api/v2/call_campaigns/detail", {
+        "campaign_id": campaign_id, "limit": limit, "cursor": cursor,
+    }))
+
+
+@mcp.tool(annotations=OVERWRITE)
+def update_call_campaign(
+    campaign_id: str,
+    name: str | None = None,
+    description: str | None = None,
+    list_id: str | None = None,
+    min_call_duration: int | None = None,
+) -> str:
+    """Update a call campaign. Only the fields you pass are changed.
+
+    Args:
+        campaign_id: Call campaign ID.
+        name: New name.
+        description: New description (empty string clears it).
+        list_id: New contact list to follow.
+        min_call_duration: New minimum call duration in seconds.
+    """
+    return json.dumps(_api_post("/api/v2/call_campaigns/update", {
+        "campaign_id": campaign_id, "name": name, "description": description,
+        "list_id": list_id, "min_call_duration": min_call_duration,
+    }, drop_empty=False))
+
+
+@mcp.tool(annotations=OVERWRITE)
+def delete_call_campaign(campaign_id: str) -> str:
+    """Delete a call campaign (soft delete). The contact list is not touched."""
+    return json.dumps(_api_post("/api/v2/call_campaigns/delete", {"campaign_id": campaign_id}))
+
+
+@mcp.tool(annotations=READ_ONLY)
+def call_campaign_stats(campaign_id: str) -> str:
+    """Get call campaign totals over all members. Premium feature.
+
+    Returns members, called, called_back, sms_sent, sms_received, untouched (none of the four)
+    and called_rate, called_back_rate, sms_received_rate (% of members).
+    Use call_campaign_detail to see which members are untouched.
+
+    Args:
+        campaign_id: Call campaign ID.
+    """
+    return json.dumps(_api_post("/api/v2/call_campaigns/stats", {"campaign_id": campaign_id}))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
